@@ -12,22 +12,22 @@ import { NostrEvent } from '../../../types/nostr';
  */
 interface FeedState {
     // State
-    posts: Post[];
+    posts: NostrEvent[];
     isLoading: boolean;
     isRefreshing: boolean;
     hasMore: boolean;
     error: string | null;
 
     // Actions
-    setPosts: (posts: Post[]) => void;
-    addPosts: (posts: Post[]) => void;
-    addPost: (post: Post) => void;
+    setPosts: (posts: NostrEvent[]) => void;
+    addPosts: (posts: NostrEvent[]) => void;
+    addPost: (post: NostrEvent) => void;
     setLoading: (loading: boolean) => void;
     setRefreshing: (refreshing: boolean) => void;
     setHasMore: (hasMore: boolean) => void;
     setError: (error: string | null) => void;
     reset: () => void;
-    updatePostStats: (eventId: string, stats: Partial<Post>) => void;
+    updatePostStats: (eventId: string, stats: Partial<NostrEvent>) => void;
 }
 
 /**
@@ -43,14 +43,23 @@ export const useFeedStore = create<FeedState>((set) => ({
     setPosts: (posts) => set({ posts }),
 
     addPosts: (newPosts) =>
-        set((state) => ({
-            posts: [...state.posts, ...newPosts],
-        })),
+        set((state) => {
+            const existingIds = new Set(state.posts.map((p) => p.id));
+            const uniqueNewPosts = newPosts.filter((p) => !existingIds.has(p.id));
+            return {
+                posts: [...state.posts, ...uniqueNewPosts],
+            };
+        }),
 
     addPost: (post) =>
-        set((state) => ({
-            posts: [post, ...state.posts],
-        })),
+        set((state) => {
+            if (state.posts.some((p) => p.id === post.id)) {
+                return state;
+            }
+            return {
+                posts: [post, ...state.posts],
+            };
+        }),
 
     setLoading: (loading) => set({ isLoading: loading }),
 

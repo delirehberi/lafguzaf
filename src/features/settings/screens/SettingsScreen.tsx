@@ -9,6 +9,7 @@ import {
     StyleSheet,
     ScrollView,
     Alert,
+    Platform,
 } from 'react-native';
 import { List, Divider, Switch, RadioButton, Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
@@ -46,24 +47,34 @@ export const SettingsScreen: React.FC = () => {
     /**
      * Handle logout
      */
+    /**
+     * Handle logout
+     */
     const handleLogout = () => {
-        Alert.alert(
-            t('auth.logout_confirm'),
-            t('auth.logout_warning'),
-            [
-                {
-                    text: t('common.cancel'),
-                    style: 'cancel',
-                },
-                {
-                    text: t('auth.logout'),
-                    style: 'destructive',
-                    onPress: async () => {
-                        await logout();
+        if (Platform.OS === 'web') {
+            // @ts-ignore
+            if (window.confirm(t('auth.logout_confirm'))) {
+                logout();
+            }
+        } else {
+            Alert.alert(
+                t('auth.logout_confirm'),
+                t('auth.logout_warning'),
+                [
+                    {
+                        text: t('common.cancel'),
+                        style: 'cancel',
                     },
-                },
-            ]
-        );
+                    {
+                        text: t('auth.logout'),
+                        style: 'destructive',
+                        onPress: async () => {
+                            await logout();
+                        },
+                    },
+                ]
+            );
+        }
     };
 
     return (

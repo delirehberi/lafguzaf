@@ -321,6 +321,30 @@ class RelayManager {
         });
         return count;
     }
+
+    /**
+     * Wait for at least one relay to connect
+     */
+    public async ensureConnection(timeoutMs: number = 5000): Promise<boolean> {
+        if (this.getConnectedCount() > 0) return true;
+
+        console.log('RelayManager: Waiting for connections...');
+        return new Promise((resolve) => {
+            const start = Date.now();
+            const interval = setInterval(() => {
+                if (this.getConnectedCount() > 0) {
+                    console.log('RelayManager: Connection established');
+                    clearInterval(interval);
+                    resolve(true);
+                }
+                if (Date.now() - start > timeoutMs) {
+                    console.warn('RelayManager: Connection wait timed out');
+                    clearInterval(interval);
+                    resolve(false);
+                }
+            }, 100);
+        });
+    }
 }
 
 export default RelayManager;

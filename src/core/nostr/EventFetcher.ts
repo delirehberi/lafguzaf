@@ -21,9 +21,11 @@ const generateSubId = (): string => {
  * @returns User profile or null
  */
 export const fetchUserProfile = async (pubkey: string): Promise<UserProfile | null> => {
+    const relayManager = RelayManager.getInstance();
+    await relayManager.ensureConnection();
+
     return new Promise((resolve) => {
         const subId = generateSubId();
-        const relayManager = RelayManager.getInstance();
 
         let profile: UserProfile | null = null;
         let eoseCount = 0;
@@ -67,39 +69,48 @@ export const fetchUserProfile = async (pubkey: string): Promise<UserProfile | nu
 };
 
 /**
- * Fetch user's contact list (following)
- * @param pubkey - User's public key
- * @returns Array of followed pubkeys
+ * Fetch multiple user profiles
+ * @param pubkeys - Array of public keys
+ * @returns Map of pubkey to UserProfile
  */
-export const fetchContactList = async (pubkey: string): Promise<string[]> => {
+export const fetchUserProfiles = async (pubkeys: string[]): Promise<Map<string, UserProfile>> => {
+    if (pubkeys.length === 0) return new Map();
+
+    const relayManager = RelayManager.getInstance();
+    await relayManager.ensureConnection();
+
     return new Promise((resolve) => {
         const subId = generateSubId();
-        const relayManager = RelayManager.getInstance();
 
-        let contacts: string[] = [];
+        const profiles = new Map<string, UserProfile>();
         let eoseCount = 0;
         const expectedEoseCount = relayManager.getConnectedCount();
 
         const filter: NostrFilter = {
-            authors: [pubkey],
-            kinds: [NostrEventKind.Contacts],
-            limit: 1,
+            authors: pubkeys,
+            kinds: [NostrEventKind.Metadata],
         };
 
         relayManager.subscribe(
             subId,
             [filter],
             (event: NostrEvent) => {
-                // Extract p tags (contacts)
-                contacts = event.tags
-                    .filter((tag) => tag[0] === 'p')
-                    .map((tag) => tag[1]);
+                try {
+                    const metadata = JSON.parse(event.content);
+                    const profile: UserProfile = {
+                        pubkey: event.pubkey,
+                        ...metadata,
+                    };
+                    profiles.set(event.pubkey, profile);
+                } catch (error) {
+                    console.error('Failed to parse profile metadata:', error);
+                }
             },
             () => {
                 eoseCount++;
                 if (eoseCount >= expectedEoseCount) {
                     relayManager.unsubscribe(subId);
-                    resolve(contacts);
+                    resolve(profiles);
                 }
             }
         );
@@ -107,9 +118,85 @@ export const fetchContactList = async (pubkey: string): Promise<string[]> => {
         // Timeout after 5 seconds
         setTimeout(() => {
             relayManager.unsubscribe(subId);
-            resolve(contacts);
+            resolve(profiles);
         }, 5000);
     });
+};
+
+/**
+ * Fetch user's contact list (following)
+ * @param pubkey - User's public key
+ * @returns Array of followed pubkeys
+ */
+export const fetchContactList = async (pubkey: string): Promise<string[]> => {
+    console.log('EventFetcher: fetchContactList for', pubkey);
+
+    const relayManager = RelayManager.getInstance();
+    await relayManager.ensureConnection();
+
+    return new Promise((resolve) => {
+        const subId = generateSubId();
+
+        const contactEvents: NostrEvent[] = [];
+        let eoseCount = 0;
+        const expectedEoseCount = relayManager.getConnectedCount();
+        console.log('EventFetcher: Connected relays:', expectedEoseCount);
+
+        const filter: NostrFilter = {
+            authors: [pubkey],
+            kinds: [NostrEventKind.Contacts],
+            limit: 1,
+            // Better to not limit strict 1 if we want to be sure we get the absolute latest across relays? 
+            // Actually limit 1 per relay is fine, we just need to collect them all.
+        };
+
+        relayManager.subscribe(
+            subId,
+            [filter],
+            (event: NostrEvent) => {
+                console.log('EventFetcher: Received contact event from', event.pubkey);
+                contactEvents.push(event);
+            },
+            () => {
+                eoseCount++;
+                if (eoseCount >= expectedEoseCount) {
+                    console.log('EventFetcher: EOSE reached for contacts');
+                    relayManager.unsubscribe(subId);
+                    processContactEvents(contactEvents, resolve);
+                }
+            }
+        );
+
+        // Timeout after 5 seconds
+        setTimeout(() => {
+            console.log('EventFetcher: Timeout for contacts');
+            relayManager.unsubscribe(subId);
+            processContactEvents(contactEvents, resolve);
+        }, 5000);
+    });
+};
+
+/**
+ * Process collected contact events and resolve with the latest list
+ */
+const processContactEvents = (events: NostrEvent[], resolve: (contacts: string[]) => void) => {
+    if (events.length === 0) {
+        console.log('EventFetcher: No contact events found');
+        resolve([]);
+        return;
+    }
+
+    // Sort by created_at descending
+    events.sort((a, b) => b.created_at - a.created_at);
+
+    // Use the latest event
+    const latestEvent = events[0];
+    const contacts = latestEvent.tags
+        .filter((tag) => tag[0] === 'p')
+        .map((tag) => tag[1]);
+
+    console.log('EventFetcher: Resolved contacts count:', contacts.length);
+    resolve(contacts);
 };
 
 /**
@@ -124,9 +211,13 @@ export const fetchTimeline = async (
     limit: number = 20,
     until?: number
 ): Promise<NostrEvent[]> => {
+    console.log('EventFetcher: fetchTimeline for', followingPubkeys.length, 'users');
+
+    const relayManager = RelayManager.getInstance();
+    await relayManager.ensureConnection();
+
     return new Promise((resolve) => {
         const subId = generateSubId();
-        const relayManager = RelayManager.getInstance();
 
         const events: NostrEvent[] = [];
         const eventIds = new Set<string>();
@@ -156,6 +247,7 @@ export const fetchTimeline = async (
             () => {
                 eoseCount++;
                 if (eoseCount >= expectedEoseCount) {
+                    console.log('EventFetcher: EOSE reached for timeline');
                     relayManager.unsubscribe(subId);
                     // Sort by created_at descending
                     events.sort((a, b) => b.created_at - a.created_at);
@@ -166,6 +258,7 @@ export const fetchTimeline = async (
 
         // Timeout after 10 seconds
         setTimeout(() => {
+            console.log('EventFetcher: Timeout for timeline');
             relayManager.unsubscribe(subId);
             events.sort((a, b) => b.created_at - a.created_at);
             resolve(events);

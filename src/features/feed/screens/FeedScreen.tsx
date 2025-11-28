@@ -18,10 +18,12 @@ import { useNavigation } from '@react-navigation/native';
 import { useTheme } from '@theme/ThemeProvider';
 import { useFeedStore } from '../store/feedStore';
 import { useAuthStore } from '@features/auth/store/authStore';
-import { fetchTimeline, fetchContactList } from '@core/nostr/EventFetcher';
+import { useProfileStore } from '@features/profile/store/profileStore';
+import { fetchTimeline, fetchContactList, fetchUserProfiles } from '@core/nostr/EventFetcher';
 import { NostrEvent } from '../../../types/nostr';
 import { Post } from '../../../types/app';
 import { PostItem } from '@/features/profile/components/PostItem';
+import { nip19 } from 'nostr-tools';
 
 export const FeedScreen: React.FC = () => {
     const { t } = useTranslation();
@@ -39,45 +41,83 @@ export const FeedScreen: React.FC = () => {
         setRefreshing,
         setHasMore,
     } = useFeedStore();
+    const { profiles, setProfile, getProfile } = useProfileStore();
 
     const [following, setFollowing] = useState<string[]>([]);
+    const [isContactsLoaded, setIsContactsLoaded] = useState(false);
+
+    // Curated list of users for global feed
+    const CURATED_GLOBAL_FEED = [
+        'npub1gmeu0wenescpjpymwmwgnkaedc6vy3aamf5tdtvxxf5z0yll3gdqatwl3v',
+        'npub1rkgw6yrkmnpvy499zvpflhd8shc9999uz7up8krmwnw8z5x6505qstz7ey',
+        'npub1j8uy8xqgw57s2d80an48f2xx0pgp49vsy74mukrf8rjshfyq9teqxll8ks',
+    ];
 
     /**
      * Load contact list (following)
      */
     const loadContacts = useCallback(async () => {
-        if (!publicKey) return;
+        if (!publicKey) {
+            console.log('FeedScreen: No public key, skipping loadContacts');
+            setIsContactsLoaded(true); // Treat as loaded even if no key
+            return;
+        }
 
+        console.log('FeedScreen: Loading contacts for', publicKey);
         try {
             const contacts = await fetchContactList(publicKey);
+            console.log('FeedScreen: Fetched contacts:', contacts.length);
             setFollowing(contacts);
         } catch (error) {
-            console.error('Failed to load contacts:', error);
+            console.error('FeedScreen: Failed to load contacts:', error);
+        } finally {
+            setIsContactsLoaded(true);
         }
     }, [publicKey]);
 
     /**
-     * Convert Nostr events to Post format
+     * Load profiles for posts
      */
-    const convertEventsToPosts = (events: NostrEvent[]): Post[] => {
-        return events.map((event) => ({
-            id: event.id,
-            pubkey: event.pubkey,
-            content: event.content,
-            contentType: event.kind === 1 ? 'note' : 'longform',
-            created_at: event.created_at,
-            likes: 0,
-            reposts: 0,
-            replies: 0,
-        }));
+    const loadProfilesForPosts = async (events: NostrEvent[]) => {
+        const pubkeysToFetch = new Set<string>();
+
+        events.forEach(event => {
+            if (!getProfile(event.pubkey)) {
+                pubkeysToFetch.add(event.pubkey);
+            }
+        });
+
+        console.log('FeedScreen: Profiles to fetch:', pubkeysToFetch.size);
+
+        if (pubkeysToFetch.size > 0) {
+            try {
+                const fetchedProfiles = await fetchUserProfiles(Array.from(pubkeysToFetch));
+                console.log('FeedScreen: Fetched profiles:', fetchedProfiles.size);
+                fetchedProfiles.forEach((profile, pubkey) => {
+                    // Convert UserProfile to UserProfileWithStats (basic conversion)
+                    setProfile(pubkey, {
+                        ...profile,
+                        followersCount: 0,
+                        followingCount: 0,
+                        postsCount: 0
+                    });
+                });
+            } catch (error) {
+                console.error('FeedScreen: Failed to fetch profiles:', error);
+            }
+        }
     };
 
     /**
      * Load timeline
      */
     const loadTimeline = useCallback(async (refresh: boolean = false) => {
-        if (following.length === 0) return;
+        if (!isContactsLoaded) {
+            console.log('FeedScreen: Contacts not loaded yet, skipping loadTimeline');
+            return;
+        }
 
+        console.log('FeedScreen: loadTimeline called, refresh:', refresh);
         try {
             if (refresh) {
                 setRefreshing(true);
@@ -85,23 +125,49 @@ export const FeedScreen: React.FC = () => {
                 setLoading(true);
             }
 
-            const events = await fetchTimeline(following, 20);
-            const newPosts = convertEventsToPosts(events);
+            let pubkeysToFetch = following;
+            console.log('FeedScreen: Following count:', following.length);
 
-            if (refresh) {
-                setPosts(newPosts);
-            } else {
-                addPosts(newPosts);
+            // If no following, use curated global feed
+            if (pubkeysToFetch.length === 0) {
+                console.log('FeedScreen: No following, using curated global feed');
+                try {
+                    pubkeysToFetch = CURATED_GLOBAL_FEED.map(npub => {
+                        const { data } = nip19.decode(npub);
+                        return data as string;
+                    });
+                    console.log('FeedScreen: Curated pubkeys:', pubkeysToFetch);
+                } catch (error) {
+                    console.error('FeedScreen: Failed to decode curated feed npubs:', error);
+                }
             }
 
-            setHasMore(newPosts.length === 20);
+            if (pubkeysToFetch.length === 0) {
+                console.log('FeedScreen: No pubkeys to fetch, aborting');
+                return;
+            }
+
+            console.log('FeedScreen: Fetching timeline for', pubkeysToFetch.length, 'users');
+            const events = await fetchTimeline(pubkeysToFetch, 20);
+            console.log('FeedScreen: Fetched events:', events.length);
+
+            // Load profiles for these events
+            await loadProfilesForPosts(events);
+
+            if (refresh) {
+                setPosts(events);
+            } else {
+                addPosts(events);
+            }
+
+            setHasMore(events.length === 20);
         } catch (error) {
-            console.error('Failed to load timeline:', error);
+            console.error('FeedScreen: Failed to load timeline:', error);
         } finally {
             setLoading(false);
             setRefreshing(false);
         }
-    }, [following]);
+    }, [following, isContactsLoaded]);
 
     /**
      * Initial load
@@ -114,10 +180,10 @@ export const FeedScreen: React.FC = () => {
      * Load timeline when contacts are loaded
      */
     useEffect(() => {
-        if (following.length > 0) {
+        if (isContactsLoaded) {
             loadTimeline();
         }
-    }, [following]);
+    }, [isContactsLoaded, loadTimeline]);
 
     /**
      * Handle refresh
@@ -138,26 +204,11 @@ export const FeedScreen: React.FC = () => {
     /**
      * Render post item
      */
-    const renderPost = ({ item }: { item: Post }) => (
-        <View
-            style={[
-                styles.postCard,
-                {
-                    backgroundColor: theme.colors.card,
-                    borderBottomColor: theme.colors.border,
-                },
-            ]}
-        >
-            <Text variant="bodyMedium" style={{ color: theme.colors.text }}>
-                {item.content}
-            </Text>
-            <Text
-                variant="bodySmall"
-                style={[styles.timestamp, { color: theme.colors.textTertiary }]}
-            >
-                {new Date(item.created_at * 1000).toLocaleString()}
-            </Text>
-        </View>
+    const renderPost = ({ item }: { item: NostrEvent }) => (
+        <PostItem
+            post={item}
+            user={getProfile(item.pubkey)}
+        />
     );
 
     /**

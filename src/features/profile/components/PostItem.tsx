@@ -1,11 +1,11 @@
 import React from 'react';
-import { View, StyleSheet, Image, TouchableOpacity, Linking } from 'react-native';
-import { Text, Avatar, useTheme as usePaperTheme } from 'react-native-paper';
-import { useNavigation } from '@react-navigation/native';
+import { View, StyleSheet } from 'react-native';
+import { Text, Avatar } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 import { NostrEvent } from '../../../types/nostr';
 import { formatRelativeTime } from '@utils/formatters';
 import { useTheme } from '@theme/ThemeProvider';
+import { ContentEmbedder } from './ContentEmbedder';
 
 interface PostItemProps {
     post: NostrEvent;
@@ -20,78 +20,6 @@ interface PostItemProps {
 export const PostItem: React.FC<PostItemProps> = ({ post, user }) => {
     const { theme } = useTheme();
     const { t } = useTranslation();
-    const navigation = useNavigation();
-
-    const renderContent = (content: string) => {
-        if (!content) return null;
-
-        // Split by whitespace to handle links and mentions roughly
-        // A better approach would be using a proper parser, but this is a start
-        const words = content.split(/(\s+)/);
-
-        return words.map((word, index) => {
-            // Check for Image URL
-            if (word.match(/^https?:\/\/.*\.(jpeg|jpg|gif|png|webp)(\?.*)?$/i)) {
-                return (
-                    <View key={index} style={styles.imageContainer}>
-                        <Image
-                            source={{ uri: word }}
-                            style={styles.postImage}
-                            resizeMode="cover"
-                        />
-                    </View>
-                );
-            }
-
-            // Check for URL
-            if (word.match(/^https?:\/\/[^\s]+$/)) {
-                return (
-                    <Text
-                        key={index}
-                        style={{ color: theme.colors.primary }}
-                        onPress={() => Linking.openURL(word)}
-                    >
-                        {word}
-                    </Text>
-                );
-            }
-
-            // Check for Mention (nostr:npub...)
-            if (word.startsWith('nostr:npub')) {
-                // Extract npub
-                const npub = word.replace('nostr:', '');
-                return (
-                    <Text
-                        key={index}
-                        style={{ color: theme.colors.primary, fontWeight: 'bold' }}
-                        onPress={() => {
-                            // Navigate to profile
-                            // Assuming 'Profile' route accepts pubkey or npub
-                            // We might need to decode npub to hex if the screen expects hex
-                            console.log('Navigate to profile:', npub);
-                            // navigation.navigate('Profile', { userId: npub }); 
-                        }}
-                    >
-                        @{npub.substring(0, 8)}...
-                    </Text>
-                );
-            }
-
-            // Check for @mention (legacy or simple text)
-            if (word.startsWith('@') && word.length > 1) {
-                return (
-                    <Text
-                        key={index}
-                        style={{ color: theme.colors.primary, fontWeight: 'bold' }}
-                    >
-                        {word}
-                    </Text>
-                );
-            }
-
-            return <Text key={index} style={{ color: theme.colors.text }}>{word}</Text>;
-        });
-    };
 
     return (
         <View style={[styles.container, { borderBottomColor: theme.colors.border }]}>
@@ -114,9 +42,7 @@ export const PostItem: React.FC<PostItemProps> = ({ post, user }) => {
             </View>
 
             <View style={styles.content}>
-                <Text style={[styles.contentText, { color: theme.colors.text }]}>
-                    {renderContent(post.content)}
-                </Text>
+                <ContentEmbedder content={post.content} />
             </View>
         </View>
     );
@@ -147,6 +73,7 @@ const styles = StyleSheet.create({
     contentText: {
         fontSize: 16,
         lineHeight: 24,
+        width: '100%'
     },
     imageContainer: {
         marginVertical: 8,
@@ -155,7 +82,6 @@ const styles = StyleSheet.create({
     },
     postImage: {
         width: '100%',
-        height: 200,
         backgroundColor: '#f0f0f0',
     },
 });
