@@ -15,7 +15,8 @@
         "retry": "Retry",
         "confirm": "Confirm",
         "yes": "Yes",
-        "no": "No"
+        "no": "No",
+        "more": "View more"
     },
     "auth": {
         "login": "Login",
@@ -66,7 +67,8 @@
         "image_upload_failed": "Image upload failed",
         "max_images": "You can add maximum {{count}} images",
         "enter_title": "Enter title",
-        "enter_content": "Write your content"
+        "enter_content": "Write your content",
+        "more_replies": "more replies"
     },
     "profile": {
         "title": "Profile",

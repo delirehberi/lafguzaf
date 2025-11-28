@@ -392,6 +392,117 @@ export const subscribeToTimeline = (
 };
 
 /**
+ * Fetch a single event by ID
+ * @param eventId - Event ID to fetch
+ * @returns Event or null
+ */
+export const fetchEvent = async (eventId: string): Promise<NostrEvent | null> => {
+    const relayManager = RelayManager.getInstance();
+    await relayManager.ensureConnection();
+
+    return new Promise((resolve) => {
+        const subId = generateSubId();
+
+        let event: NostrEvent | null = null;
+        let eoseCount = 0;
+        const expectedEoseCount = relayManager.getConnectedCount();
+
+        const filter: NostrFilter = {
+            ids: [eventId],
+        };
+
+        relayManager.subscribe(
+            subId,
+            [filter],
+            (receivedEvent: NostrEvent) => {
+                event = receivedEvent;
+            },
+            () => {
+                eoseCount++;
+                if (eoseCount >= expectedEoseCount) {
+                    relayManager.unsubscribe(subId);
+                    resolve(event);
+                }
+            }
+        );
+
+        // Timeout after 3 seconds
+        setTimeout(() => {
+            relayManager.unsubscribe(subId);
+            resolve(event);
+        }, 3000);
+    });
+};
+
+/**
+ * Fetch replies to an event
+ * @param eventId - Event ID to fetch replies for
+ * @param limit - Maximum number of replies
+ * @returns Array of reply events
+ */
+export const fetchReplies = async (
+    eventId: string,
+    limit: number = 10
+): Promise<NostrEvent[]> => {
+    const relayManager = RelayManager.getInstance();
+    await relayManager.ensureConnection();
+
+    return new Promise((resolve) => {
+        const subId = generateSubId();
+
+        const replies: NostrEvent[] = [];
+        const eventIds = new Set<string>();
+        let eoseCount = 0;
+        const expectedEoseCount = relayManager.getConnectedCount();
+
+        const filter: NostrFilter = {
+            kinds: [NostrEventKind.Text],
+            '#e': [eventId],
+            limit,
+        };
+
+        relayManager.subscribe(
+            subId,
+            [filter],
+            (event: NostrEvent) => {
+                if (!eventIds.has(event.id)) {
+                    eventIds.add(event.id);
+                    replies.push(event);
+                }
+            },
+            () => {
+                eoseCount++;
+                if (eoseCount >= expectedEoseCount) {
+                    relayManager.unsubscribe(subId);
+                    // Sort by created_at ascending (oldest first)
+                    replies.sort((a, b) => a.created_at - b.created_at);
+                    resolve(replies);
+                }
+            }
+        );
+
+        // Timeout after 5 seconds
+        setTimeout(() => {
+            relayManager.unsubscribe(subId);
+            replies.sort((a, b) => a.created_at - b.created_at);
+            resolve(replies);
+        }, 5000);
+    });
+};
+
+/**
+ * Publish a signed event to all connected relays
+ * @param event - Signed Nostr event
+ * @returns Promise that resolves when event is published
+ */
+export const publishEvent = async (event: NostrEvent): Promise<void> => {
+    const relayManager = RelayManager.getInstance();
+    await relayManager.ensureConnection();
+
+    relayManager.publish(event);
+};
+
+/**
  * Unsubscribe from a subscription
  * @param subscriptionId - Subscription ID to cancel
  */

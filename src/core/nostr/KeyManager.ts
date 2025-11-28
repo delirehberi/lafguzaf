@@ -189,3 +189,23 @@ export const getKeyPairFromPrivate = (privateKey: string): KeyPair => {
         npub,
     };
 };
+
+/**
+ * Sign an event
+ * @param event - Unsigned Nostr event
+ * @param privateKey - Private key in hex or nsec format
+ * @returns Signed event
+ */
+export const signEvent = (event: any, privateKey: string): any => {
+    let hexPrivateKey = privateKey;
+
+    // Decode if nsec format
+    if (privateKey.startsWith('nsec1')) {
+        hexPrivateKey = decodeNsec(privateKey);
+    }
+
+    // Convert hex to Uint8Array
+    const bytes = new Uint8Array(hexPrivateKey.match(/.{1,2}/g)!.map(byte => parseInt(byte, 16)));
+
+    return nostrTools.finalizeEvent(event, bytes);
+};

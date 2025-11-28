@@ -24,6 +24,7 @@ import { NostrEvent } from '../../../types/nostr';
 import { Post } from '../../../types/app';
 import { PostItem } from '@/features/profile/components/PostItem';
 import { nip19 } from 'nostr-tools';
+import { isReply } from '@utils/eventHelpers';
 
 export const FeedScreen: React.FC = () => {
     const { t } = useTranslation();
@@ -151,13 +152,17 @@ export const FeedScreen: React.FC = () => {
             const events = await fetchTimeline(pubkeysToFetch, 20);
             console.log('FeedScreen: Fetched events:', events.length);
 
+            // Filter out reply events to avoid duplicates
+            const topLevelEvents = events.filter(event => !isReply(event));
+            console.log('FeedScreen: Top-level events:', topLevelEvents.length);
+
             // Load profiles for these events
-            await loadProfilesForPosts(events);
+            await loadProfilesForPosts(topLevelEvents);
 
             if (refresh) {
-                setPosts(events);
+                setPosts(topLevelEvents);
             } else {
-                addPosts(events);
+                addPosts(topLevelEvents);
             }
 
             setHasMore(events.length === 20);
